@@ -130,6 +130,14 @@ Write-OK "Backend compilado em backend/dist/"
 Write-Step "Instalando somente dependencias de producao (omit=dev)..."
 npm ci --omit=dev
 if ($LASTEXITCODE -ne 0) { Write-Fail "Falha no npm ci --omit=dev do backend" }
+
+Write-Step "Gerando Prisma Client para o schema do pacote final..."
+$prismaPath = Join-Path $backendDir "node_modules\.bin\prisma.cmd"
+if (-not (Test-Path $prismaPath)) { $prismaPath = Join-Path $backendDir "node_modules\.bin\prisma" }
+if (-not (Test-Path $prismaPath)) { Write-Fail "Prisma CLI nao encontrado nas dependencias de producao" }
+& $prismaPath generate --schema (Join-Path $backendDir "prisma\schema.prisma")
+if ($LASTEXITCODE -ne 0) { Write-Fail "Falha ao gerar Prisma Client para o pacote final" }
+Write-OK "Prisma Client gerado conforme o schema atual"
 Pop-Location
 Write-OK "node_modules de producao prontos"
 

@@ -341,10 +341,10 @@ export default function PDVPage() {
   }, [handleKeyDown]);
 
   useEffect(() => {
-    if (isCaixaAberto) {
+    if (isCaixaAberto && !modalCaixa) {
       barcodeRef.current?.focus();
     }
-  }, [isCaixaAberto]);
+  }, [isCaixaAberto, modalCaixa]);
 
   function aplicarDesconto() {
     const val = parseFloat(descInput);

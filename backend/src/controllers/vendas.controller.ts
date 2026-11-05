@@ -73,18 +73,12 @@ export async function registrar(req: AuthRequest, res: Response): Promise<void> 
     caixaIdFinal = caixaOperador.id;
   }
 
-  // Verificar estoque de todos os itens antes de registrar
+  const quantidadesPorProduto = new Map<string, number>();
   for (const item of data.itens) {
-    if (item.quantidade <= 0) {
-      throw new AppError('Quantidade do item deve ser maior que zero', 422);
-    }
-    const produto = await prisma.produto.findFirst({
-      where: { id: item.produtoId, deletedAt: null, ativo: true },
-    });
-    if (!produto) throw new AppError(`Produto não encontrado ou inativo (ID ${item.produtoId})`, 404);
-    if (produto.estoqueAtual < item.quantidade) {
-      throw new AppError(`Estoque insuficiente para: ${produto.nome}`, 422);
-    }
+    quantidadesPorProduto.set(
+      item.produtoId,
+      (quantidadesPorProduto.get(item.produtoId) || 0) + item.quantidade
+    );
   }
 
   // Calcular totais
@@ -147,24 +141,46 @@ export async function registrar(req: AuthRequest, res: Response): Promise<void> 
       include: { itens: { include: { produto: true } }, pagamentos: true },
     });
 
-    // Baixar estoque e registrar movimentos
-    for (const item of data.itens) {
-      const produto = await tx.produto.findUnique({ where: { id: item.produtoId } });
-      if (!produto) continue;
-
-      const novoEstoque = produto.estoqueAtual - item.quantidade;
-
-      await tx.produto.update({
-        where: { id: item.produtoId },
-        data: { estoqueAtual: novoEstoque },
+    // A condição e a baixa são atômicas: vendas concorrentes não podem consumir
+    // mais estoque do que o disponível, inclusive quando o produto aparece em
+    // várias linhas do carrinho.
+    for (const [produtoId, quantidade] of quantidadesPorProduto) {
+      const baixa = await tx.produto.updateMany({
+        where: {
+          id: produtoId,
+          deletedAt: null,
+          ativo: true,
+          estoqueAtual: { gte: quantidade },
+        },
+        data: { estoqueAtual: { decrement: quantidade } },
       });
+
+      if (baixa.count !== 1) {
+        const produto = await tx.produto.findUnique({
+          where: { id: produtoId },
+          select: { nome: true, ativo: true, deletedAt: true },
+        });
+        if (!produto || !produto.ativo || produto.deletedAt) {
+          throw new AppError(`Produto não encontrado ou inativo (ID ${produtoId})`, 404);
+        }
+        throw new AppError(`Estoque insuficiente para: ${produto.nome}`, 422);
+      }
+
+      const produtoAtualizado = await tx.produto.findUnique({
+        where: { id: produtoId },
+        select: { estoqueAtual: true },
+      });
+      if (!produtoAtualizado) {
+        throw new AppError(`Produto não encontrado (ID ${produtoId})`, 404);
+      }
+      const novoEstoque = produtoAtualizado.estoqueAtual;
 
       await tx.movimentoEstoque.create({
         data: {
-          produtoId: item.produtoId,
+          produtoId,
           tipo: 'SAIDA_VENDA',
-          quantidade: item.quantidade,
-          saldoAntes: produto.estoqueAtual,
+          quantidade,
+          saldoAntes: novoEstoque + quantidade,
           saldoDepois: novoEstoque,
           referencia: novaVenda.id,
           motivo: `Venda #${novaVenda.numero}`,
@@ -172,14 +188,15 @@ export async function registrar(req: AuthRequest, res: Response): Promise<void> 
       });
     }
 
-    // Registrar no caixa
-    if (data.caixaId) {
+    // Só a parte efetivamente recebida em dinheiro entra no saldo físico do caixa.
+    const valorDinheiroNoCaixa = Math.max(0, totalDinheiro - troco);
+    if (valorDinheiroNoCaixa > 0) {
       await tx.movimentoCaixa.create({
         data: {
-          caixaId: data.caixaId,
+          caixaId: caixaIdFinal!,
           usuarioId: req.usuario!.id,
           tipo: 'VENDA',
-          valor: total,
+          valor: valorDinheiroNoCaixa,
           descricao: `Venda #${novaVenda.numero}`,
         },
       });
@@ -205,38 +222,58 @@ export async function cancelar(req: AuthRequest, res: Response): Promise<void> {
 
   const venda = await prisma.venda.findFirst({
     where: { id, deletedAt: null },
-    include: { itens: true },
+    include: { itens: true, pagamentos: true },
   });
   if (!venda) throw new AppError('Venda não encontrada', 404);
   if (venda.status === 'CANCELADA') throw new AppError('Venda já cancelada', 409);
 
   await prisma.$transaction(async (tx) => {
-    await tx.venda.update({
-      where: { id },
+    const cancelamento = await tx.venda.updateMany({
+      where: { id, status: venda.status, deletedAt: null },
       data: { status: 'CANCELADA', deletedAt: new Date() },
     });
+    if (cancelamento.count !== 1) {
+      throw new AppError('A venda já foi cancelada ou alterada', 409);
+    }
 
     // Estornar estoque
     for (const item of venda.itens) {
-      const produto = await tx.produto.findUnique({ where: { id: item.produtoId } });
-      if (!produto) continue;
-
-      const novoEstoque = produto.estoqueAtual + item.quantidade;
-
-      await tx.produto.update({
+      const produto = await tx.produto.update({
         where: { id: item.produtoId },
-        data: { estoqueAtual: novoEstoque },
+        data: { estoqueAtual: { increment: item.quantidade } },
+        select: { estoqueAtual: true },
       });
+      const novoEstoque = produto.estoqueAtual;
 
       await tx.movimentoEstoque.create({
         data: {
           produtoId: item.produtoId,
           tipo: 'ENTRADA_DEVOLUCAO',
           quantidade: item.quantidade,
-          saldoAntes: produto.estoqueAtual,
+          saldoAntes: novoEstoque - item.quantidade,
           saldoDepois: novoEstoque,
           referencia: id,
           motivo: `Cancelamento venda #${venda.numero}: ${motivo}`,
+        },
+      });
+    }
+
+    const totalDinheiro = venda.pagamentos
+      .filter((pagamento) => pagamento.formaPagamento === 'DINHEIRO')
+      .reduce((total, pagamento) => total + Number(pagamento.valor), 0);
+    const valorDevolvidoEmDinheiro = Math.max(
+      0,
+      Number((totalDinheiro - Number(venda.troco)).toFixed(2))
+    );
+
+    if (venda.caixaId && valorDevolvidoEmDinheiro > 0) {
+      await tx.movimentoCaixa.create({
+        data: {
+          caixaId: venda.caixaId,
+          usuarioId: req.usuario!.id,
+          tipo: 'DEVOLUCAO',
+          valor: valorDevolvidoEmDinheiro,
+          descricao: `Devolução em dinheiro - cancelamento venda #${venda.numero}: ${motivo}`,
         },
       });
     }

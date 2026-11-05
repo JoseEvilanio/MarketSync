@@ -3,7 +3,7 @@
  * Abre/fecha caixa, sangria e suprimento sem sair da tela.
  * Quando o caixa está fechado, abre direto no sub-modal de abertura.
  */
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
@@ -48,30 +48,24 @@ export default function ModalCaixa({ open, onClose }: Props) {
       setSub(null);
       return;
     }
+  }, [open, isLoading, caixa]);
 
-    // Focar e selecionar automaticamente o campo de entrada do valor
-    const t = setTimeout(() => {
-      if (sub === 'abrir') {
-        inputAbrirRef.current?.focus();
-        inputAbrirRef.current?.select();
-      } else if (sub === 'fechar') {
-        inputFecharRef.current?.focus();
-        inputFecharRef.current?.select();
-      } else if (sub === 'sangria') {
-        inputSangriaRef.current?.focus();
-        inputSangriaRef.current?.select();
-      } else if (sub === 'suprimento') {
-        inputSuprimentoRef.current?.focus();
-        inputSuprimentoRef.current?.select();
-      } else if (sub === null) {
-        if (document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-        containerRef.current?.focus();
-      }
-    }, 100);
+  useLayoutEffect(() => {
+    if (!open || isLoading || (!caixa && sub !== 'abrir')) return;
 
-    return () => clearTimeout(t);
+    const inputRef = {
+      abrir: inputAbrirRef,
+      fechar: inputFecharRef,
+      sangria: inputSangriaRef,
+      suprimento: inputSuprimentoRef,
+    }[sub ?? 'abrir'];
+
+    if (sub) {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    } else {
+      containerRef.current?.focus();
+    }
   }, [open, isLoading, caixa, sub]);
 
   // Atalhos de teclado no modal principal do caixa (1, 2, 3)
