@@ -247,10 +247,19 @@ export default function ComprasLegadoPage() {
       {modalDetalhe && (
         <Modal open={!!modalDetalhe} onClose={() => setModalDetalhe(null)} title={`Compra #${modalDetalhe.numero}`} size="lg">
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-4 text-sm">
-              <div><span className="label">Fornecedor</span><p>{modalDetalhe.fornecedor?.nome || '—'}</p></div>
-              <div><span className="label">Nota Fiscal</span><p>{modalDetalhe.notaFiscal || '—'}</p></div>
-              <div><span className="label">Data</span><p>{formatDateTime(modalDetalhe.createdAt)}</p></div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+              <div className="min-w-0">
+                <span className="label">Fornecedor</span>
+                <p className="break-words">{modalDetalhe.fornecedor?.nome || '—'}</p>
+              </div>
+              <div className="min-w-0">
+                <span className="label">Nota Fiscal</span>
+                <p className="break-all">{modalDetalhe.notaFiscal || '—'}</p>
+              </div>
+              <div className="min-w-0">
+                <span className="label">Data</span>
+                <p className="break-words">{formatDateTime(modalDetalhe.createdAt)}</p>
+              </div>
             </div>
             <table className="w-full card overflow-hidden text-sm">
               <thead className="table-header"><tr>

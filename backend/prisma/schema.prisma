@@ -35,6 +35,7 @@ model Usuario {
   divergenciasResolvidas Divergencia[]  @relation("DivergenciaResolvidaPor")
   nfePedidos             NfePedido[]    @relation("NfePedidoVinculadoPor")
   eventosNfe             EventoNfe[]
+  logsImpressora         LogImpressora[]
 
   @@map("usuarios")
 }
@@ -739,4 +740,102 @@ model Configuracao {
   updatedAt DateTime @updatedAt
 
   @@map("configuracoes")
+}
+
+// ─────────────── IMPRESSORAS TÉRMICAS ───────────────
+
+enum TipoConexaoImpressora {
+  USB
+  ETHERNET
+  SERIAL
+}
+
+enum ProtocoloImpressora {
+  ESC_POS
+  GENERICO
+}
+
+enum CodePageImpressora {
+  PC850
+  PC860
+  WINDOWS_1252
+}
+
+enum NivelHomologacaoImpressora {
+  COMPATIVEL_PROTOCOLO
+  TESTADO_SISTEMA
+  HOMOLOGADO_FISICO
+}
+
+enum StatusConexaoImpressora {
+  NAO_TESTADA
+  CONECTADA
+  DESCONECTADA
+  COMUNICACAO_OK
+  FALHA_COMUNICACAO
+}
+
+enum TipoOperacaoImpressora {
+  TESTE_COMUNICACAO
+  CUPOM_TESTE
+  DESCOBERTA
+  CADASTRO
+  EDICAO
+  STATUS
+}
+
+model Impressora {
+  id               String                     @id @default(uuid())
+  nome             String
+  fabricante       String
+  modelo           String
+  tipoConexao      TipoConexaoImpressora
+  protocolo        ProtocoloImpressora        @default(ESC_POS)
+  larguraPapel     Int                        @default(80)
+  enderecoIp       String?
+  porta            Int?
+  nomeDispositivo  String?
+  estacao          String?
+  codePage         CodePageImpressora         @default(PC850)
+  suportaCorte     Boolean                    @default(true)
+  suportaQrCode    Boolean                    @default(true)
+  suportaStatus    Boolean                    @default(false)
+  baudRate         Int?
+  padrao           Boolean                    @default(false)
+  ativo            Boolean                    @default(true)
+  nivelHomologacao NivelHomologacaoImpressora @default(COMPATIVEL_PROTOCOLO)
+  statusConexao    StatusConexaoImpressora    @default(NAO_TESTADA)
+  ultimoTesteEm    DateTime?
+  ultimoResultado  String?
+  ultimoErro       String?
+  observacoes      String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+  deletedAt        DateTime?
+
+  logs             LogImpressora[]
+
+  @@index([ativo, deletedAt])
+  @@index([estacao, padrao])
+  @@map("impressoras")
+}
+
+model LogImpressora {
+  id              String                 @id @default(uuid())
+  impressoraId    String?
+  usuarioId       String?
+  operacao        TipoOperacaoImpressora
+  sucesso         Boolean
+  codigoResultado String
+  mensagem        String
+  detalhes        Json?
+  duracaoMs       Int?
+  createdAt       DateTime               @default(now())
+
+  impressora      Impressora?            @relation(fields: [impressoraId], references: [id], onDelete: SetNull)
+  usuario         Usuario?               @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@index([impressoraId, createdAt])
+  @@index([createdAt])
+  @@map("logs_impressora")
 }

@@ -7,7 +7,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
-import { caixaService } from '@/services/api';
+import { caixaService, configuracoesService, impressorasService } from '@/services/api';
 import { formatCurrency, formatDateTime } from '@/utils/format';
 import Modal from '@/components/ui/Modal';
 
@@ -38,6 +38,37 @@ export default function ModalCaixa({ open, onClose }: Props) {
     enabled: open,
     refetchInterval: open ? 30_000 : false,
   });
+
+  const { data: configs } = useQuery({
+    queryKey: ['configuracoes'],
+    queryFn: configuracoesService.listar,
+    enabled: open,
+    staleTime: 60_000,
+  });
+
+  const [imprimindoMovId, setImprimindoMovId] = useState<string | null>(null);
+
+  async function imprimirComprovante(movimentoId: string, automatico = false) {
+    setImprimindoMovId(movimentoId);
+    try {
+      const res = await impressorasService.imprimirMovimentoCaixa(movimentoId);
+      if (res?.sucesso) {
+        toast.success(`Comprovante enviado para ${res.impressora?.nome || 'a impressora'}.`);
+      } else {
+        toast.error(res?.mensagem || 'Falha ao imprimir comprovante.');
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        if (automatico) {
+          toast('Movimento salvo! Nenhuma impressora padrão configurada para imprimir comprovante.', { icon: 'ℹ️' });
+        } else {
+          toast.error('Nenhuma impressora padrão configurada em Configurações > Impressoras.');
+        }
+      }
+    } finally {
+      setImprimindoMovId(null);
+    }
+  }
 
   // Se abriu via F7 e caixa está fechado → vai direto pro formulário de abertura
   useEffect(() => {
@@ -99,6 +130,25 @@ export default function ModalCaixa({ open, onClose }: Props) {
 
   const invalidar = () => qc.invalidateQueries({ queryKey: ['caixa-atual'] });
 
+  async function imprimirFechamento(caixaId: string, automatico = false) {
+    try {
+      const res = await impressorasService.imprimirFechamentoCaixa(caixaId);
+      if (res?.sucesso) {
+        toast.success(`Comprovante de fechamento enviado para ${res.impressora?.nome || 'a impressora'}.`);
+      } else {
+        toast.error(res?.mensagem || 'Caixa fechado, mas falhou ao imprimir comprovante.');
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        if (automatico) {
+          toast('Caixa fechado! Nenhuma impressora padrão configurada para imprimir comprovante.', { icon: 'ℹ️' });
+        } else {
+          toast.error('Nenhuma impressora padrão configurada em Configurações > Impressoras.');
+        }
+      }
+    }
+  }
+
   const abrir = useMutation({
     mutationFn: (d: any) => caixaService.abrir(Number(d.valorAbertura)),
     onSuccess: () => { invalidar(); toast.success('Caixa aberto!'); setSub(null); rstAbrir(); },
@@ -108,21 +158,45 @@ export default function ModalCaixa({ open, onClose }: Props) {
   const fechar = useMutation({
     mutationFn: (d: any) =>
       caixaService.fechar({ caixaId: caixa!.id, valorContado: Number(d.valorContado), observacoes: d.observacoes }),
-    onSuccess: () => { invalidar(); toast.success('Caixa fechado!'); setSub(null); rstFechar(); },
+    onSuccess: (caixaFechado: any) => {
+      invalidar();
+      toast.success('Caixa fechado!');
+      setSub(null);
+      rstFechar();
+      if (caixaFechado?.id && (configs?.cupom_imprimir_auto_sangria ?? 'true') !== 'false') {
+        imprimirFechamento(caixaFechado.id, true);
+      }
+    },
     onError: () => toast.error('Erro ao fechar caixa'),
   });
 
   const sangria = useMutation({
     mutationFn: (d: any) =>
       caixaService.sangria({ caixaId: caixa!.id, valor: Number(d.valor), descricao: d.descricao }),
-    onSuccess: () => { invalidar(); toast.success('Sangria registrada!'); setSub(null); rstSangria(); },
+    onSuccess: (mov: any) => {
+      invalidar();
+      toast.success('Sangria registrada!');
+      setSub(null);
+      rstSangria();
+      if (mov?.id && (configs?.cupom_imprimir_auto_sangria ?? 'true') !== 'false') {
+        imprimirComprovante(mov.id, true);
+      }
+    },
     onError: () => toast.error('Erro ao registrar sangria'),
   });
 
   const suprimento = useMutation({
     mutationFn: (d: any) =>
       caixaService.suprimento({ caixaId: caixa!.id, valor: Number(d.valor), descricao: d.descricao }),
-    onSuccess: () => { invalidar(); toast.success('Suprimento registrado!'); setSub(null); rstSup(); },
+    onSuccess: (mov: any) => {
+      invalidar();
+      toast.success('Suprimento registrado!');
+      setSub(null);
+      rstSup();
+      if (mov?.id && (configs?.cupom_imprimir_auto_sangria ?? 'true') !== 'false') {
+        imprimirComprovante(mov.id, true);
+      }
+    },
     onError: () => toast.error('Erro ao registrar suprimento'),
   });
 
@@ -244,11 +318,13 @@ export default function ModalCaixa({ open, onClose }: Props) {
                       <th className="th text-left px-md py-sm">Tipo</th>
                       <th className="th text-left px-md py-sm">Descrição</th>
                       <th className="th text-right px-md py-sm">Valor</th>
+                      <th className="th text-center px-sm py-sm w-12"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-variant">
                     {[...movimentos].reverse().map((m: any) => {
                       const isEntrada = ['ABERTURA', 'SUPRIMENTO', 'VENDA'].includes(m.tipo);
+                      const podeImprimir = ['SANGRIA', 'SUPRIMENTO', 'ABERTURA', 'FECHAMENTO'].includes(m.tipo);
                       return (
                         <tr key={m.id}>
                           <td className="px-md py-sm text-on-surface-variant whitespace-nowrap">
@@ -262,6 +338,21 @@ export default function ModalCaixa({ open, onClose }: Props) {
                           <td className="px-md py-sm text-on-surface-variant">{m.descricao || '—'}</td>
                           <td className={`px-md py-sm text-right font-bold text-data-mono ${isEntrada ? 'text-success' : 'text-error'}`}>
                             {isEntrada ? '+' : '-'}{formatCurrency(m.valor)}
+                          </td>
+                          <td className="px-sm py-sm text-center">
+                            {podeImprimir && (
+                              <button
+                                type="button"
+                                onClick={() => imprimirComprovante(m.id, false)}
+                                disabled={imprimindoMovId === m.id}
+                                title="Imprimir comprovante"
+                                className="p-1 text-primary hover:bg-surface-container-low rounded transition-colors disabled:opacity-40"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">
+                                  {imprimindoMovId === m.id ? 'progress_activity' : 'print'}
+                                </span>
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );

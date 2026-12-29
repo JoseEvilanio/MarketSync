@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -6,6 +7,7 @@ import { z } from 'zod';
 import toast from 'react-hot-toast';
 import { configuracoesService, authSenhaService } from '@/services/api';
 import { useAuthStore } from '@/stores/auth.store';
+import ImpressorasSection from '@/components/impressoras/ImpressorasSection';
 
 // ── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -21,10 +23,12 @@ const schemaLoja = z.object({
 });
 
 const schemaCupom = z.object({
-  cupom_rodape:         z.string().optional(),
-  cupom_mostrar_cnpj:   z.enum(['true', 'false']),
-  cupom_mostrar_logo:   z.enum(['true', 'false']),
-  cupom_largura:        z.enum(['58', '80']),
+  cupom_rodape:                z.string().optional(),
+  cupom_mostrar_cnpj:          z.enum(['true', 'false']),
+  cupom_mostrar_logo:          z.enum(['true', 'false']),
+  cupom_largura:               z.enum(['58', '80']),
+  cupom_imprimir_auto_venda:   z.enum(['true', 'false']),
+  cupom_imprimir_auto_sangria: z.enum(['true', 'false']),
 });
 
 const schemaSenha = z.object({
@@ -43,16 +47,35 @@ type FormSenha  = z.infer<typeof schemaSenha>;
 // ── Componente ───────────────────────────────────────────────────────────────
 
 const TABS = [
-  { id: 'loja',   label: 'Dados da Loja',  icon: 'storefront' },
-  { id: 'cupom',  label: 'Cupom / Impressão', icon: 'receipt_long' },
-  { id: 'senha',  label: 'Minha Senha',    icon: 'lock' },
+  { id: 'loja',        label: 'Dados da Loja',      icon: 'storefront',   perfis: ['ADMINISTRADOR', 'GERENTE', 'CAIXA'] },
+  { id: 'cupom',       label: 'Cupom / Impressão',  icon: 'receipt_long', perfis: ['ADMINISTRADOR', 'GERENTE', 'CAIXA'] },
+  { id: 'impressoras', label: 'Impressoras',        icon: 'print',        perfis: ['ADMINISTRADOR', 'GERENTE'] },
+  { id: 'senha',       label: 'Minha Senha',        icon: 'lock',         perfis: ['ADMINISTRADOR', 'GERENTE', 'CAIXA'] },
 ] as const;
 type TabId = typeof TABS[number]['id'];
 
 export default function ConfiguracoesPage() {
   const qc = useQueryClient();
   const usuario = useAuthStore((s) => s.usuario);
-  const [tab, setTab] = useState<TabId>('loja');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const visibleTabs = TABS.filter(
+    (t) => !usuario?.perfil || (t.perfis as readonly string[]).includes(usuario.perfil)
+  );
+  const tabParam = searchParams.get('tab') as TabId | null;
+  const tabInicial =
+    tabParam && visibleTabs.some((t) => t.id === tabParam) ? tabParam : 'loja';
+  const [tab, setTab] = useState<TabId>(tabInicial);
+
+  useEffect(() => {
+    if (tabParam && visibleTabs.some((t) => t.id === tabParam) && tabParam !== tab) {
+      setTab(tabParam);
+    }
+  }, [tabParam]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function trocarTab(id: TabId) {
+    setTab(id);
+    setSearchParams(id === 'loja' ? {} : { tab: id });
+  }
 
   const { data: configs, isLoading } = useQuery({
     queryKey: ['configuracoes'],
@@ -91,10 +114,12 @@ export default function ConfiguracoesPage() {
   useEffect(() => {
     if (!configs) return;
     formCupom.reset({
-      cupom_rodape:       configs.cupom_rodape       ?? '',
-      cupom_mostrar_cnpj: (configs.cupom_mostrar_cnpj ?? 'true') as 'true' | 'false',
-      cupom_mostrar_logo: (configs.cupom_mostrar_logo ?? 'false') as 'true' | 'false',
-      cupom_largura:      (configs.cupom_largura      ?? '80')  as '58' | '80',
+      cupom_rodape:                configs.cupom_rodape                ?? '',
+      cupom_mostrar_cnpj:          (configs.cupom_mostrar_cnpj          ?? 'true') as 'true' | 'false',
+      cupom_mostrar_logo:          (configs.cupom_mostrar_logo          ?? 'false') as 'true' | 'false',
+      cupom_largura:               (configs.cupom_largura               ?? '80')  as '58' | '80',
+      cupom_imprimir_auto_venda:   (configs.cupom_imprimir_auto_venda   ?? 'true') as 'true' | 'false',
+      cupom_imprimir_auto_sangria: (configs.cupom_imprimir_auto_sangria ?? 'true') as 'true' | 'false',
     });
   }, [configs]);
 
@@ -132,7 +157,7 @@ export default function ConfiguracoesPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div className={tab === 'impressoras' ? 'max-w-6xl mx-auto' : 'max-w-3xl mx-auto'}>
       <div className="mb-md">
         <h3 className="text-headline-lg text-on-surface">Configurações</h3>
         <p className="text-body-md text-on-surface-variant mt-xs">
@@ -141,11 +166,11 @@ export default function ConfiguracoesPage() {
       </div>
 
       {/* Abas */}
-      <div className="flex gap-xs mb-lg border-b border-outline-variant">
-        {TABS.map((t) => (
+      <div className="flex flex-wrap gap-xs mb-lg border-b border-outline-variant">
+        {visibleTabs.map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => trocarTab(t.id)}
             className={`flex items-center gap-xs px-md py-sm text-body-sm font-medium border-b-2 transition-colors -mb-px ${
               tab === t.id
                 ? 'border-primary text-primary'
@@ -302,8 +327,10 @@ export default function ConfiguracoesPage() {
 
               {(
                 [
-                  { field: 'cupom_mostrar_cnpj' as const, label: 'Exibir CNPJ no cupom' },
-                  { field: 'cupom_mostrar_logo' as const, label: 'Exibir logotipo no cupom' },
+                  { field: 'cupom_mostrar_cnpj' as const,          label: 'Exibir CNPJ no cupom' },
+                  { field: 'cupom_mostrar_logo' as const,          label: 'Exibir logotipo no cupom' },
+                  { field: 'cupom_imprimir_auto_venda' as const,   label: 'Imprimir cupom automaticamente ao finalizar venda no PDV' },
+                  { field: 'cupom_imprimir_auto_sangria' as const, label: 'Imprimir comprovante automaticamente ao registrar retirada (sangria) ou suprimento no caixa' },
                 ] as const
               ).map(({ field, label }) => {
                 const checked = formCupom.watch(field) === 'true';
@@ -338,6 +365,9 @@ export default function ConfiguracoesPage() {
           </div>
         </form>
       )}
+
+      {/* ── Aba: Impressoras ────────────────────────── */}
+      {tab === 'impressoras' && <ImpressorasSection />}
 
       {/* ── Aba: Minha Senha ────────────────────────── */}
       {tab === 'senha' && (

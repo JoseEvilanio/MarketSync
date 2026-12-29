@@ -17,6 +17,7 @@ import relatoriosRoutes from './relatorios.routes';
 import backupRoutes from './backup.routes';
 import configuracoesRoutes from './configuracoes.routes';
 import configRoutes from './config.routes';
+import impressorasRoutes from './impressoras.routes';
 
 const router = Router();
 
@@ -41,5 +42,6 @@ router.use('/relatorios', relatoriosRoutes);
 router.use('/backup', backupRoutes);
 router.use('/configuracoes', configuracoesRoutes);
 router.use('/config', configRoutes);
+router.use('/impressoras', impressorasRoutes);
 
 export default router;

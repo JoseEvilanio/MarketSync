@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { vendasService } from '@/services/api';
+import { vendasService, impressorasService } from '@/services/api';
 import { formatCurrency, formatDateTime, formaPagamentoLabel } from '@/utils/format';
 import Modal from '@/components/ui/Modal';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
@@ -19,6 +19,25 @@ export default function VendasPage() {
   const [dataFim, setFim]         = useState('');
   const [detalhe, setDetalhe]     = useState<any>(null);
   const [motivoCancel, setMotivo] = useState('');
+  const [imprimindo, setImprimindo] = useState(false);
+
+  async function handleReimprimirCupom(vendaId: string) {
+    setImprimindo(true);
+    try {
+      const res = await impressorasService.imprimirVenda(vendaId);
+      if (res?.sucesso) {
+        toast.success(`Cupom enviado para ${res.impressora?.nome || 'a impressora'}.`);
+      } else {
+        toast.error(res?.mensagem || 'Falha ao imprimir cupom.');
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        toast.error('Nenhuma impressora padrão configurada em Configurações > Impressoras.');
+      }
+    } finally {
+      setImprimindo(false);
+    }
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ['vendas', page, dataInicio, dataFim],
@@ -218,6 +237,19 @@ export default function VendasPage() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Reimpressão */}
+            <div className="flex justify-end border-t border-outline-variant pt-3">
+              <button
+                type="button"
+                onClick={() => handleReimprimirCupom(detalhe.id)}
+                disabled={imprimindo}
+                className="btn-outline"
+              >
+                <span className="material-symbols-outlined text-[18px]">print</span>
+                {imprimindo ? 'Imprimindo...' : 'Imprimir Cupom (Não Fiscal)'}
+              </button>
             </div>
 
             {/* Cancelamento */}

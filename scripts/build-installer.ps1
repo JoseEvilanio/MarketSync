@@ -101,8 +101,9 @@ if ($SkipBuilds -ne "true") {
 
 Write-Step "Parando processos Node.js do projeto (se em execucao)..."
 Get-Process -Name "node" -ErrorAction SilentlyContinue | ForEach-Object {
-    $cmdline = (Get-WmiObject Win32_Process -Filter "ProcessId=$($_.Id)" -ErrorAction SilentlyContinue).CommandLine
-    if ($cmdline -like "*mercadinho*" -or $cmdline -like "*server.ts*" -or $cmdline -like "*server.js*") {
+    $proc = Get-WmiObject Win32_Process -Filter "ProcessId=$($_.Id)" -ErrorAction SilentlyContinue
+    $cmdline = if ($proc) { $proc.CommandLine } else { $null }
+    if ($cmdline -and ($cmdline -like "*mercadinho*" -or $cmdline -like "*server.ts*" -or $cmdline -like "*server.js*")) {
         Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
         Write-Info "Processo $($_.Id) encerrado"
     }

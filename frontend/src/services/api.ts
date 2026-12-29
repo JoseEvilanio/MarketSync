@@ -183,6 +183,49 @@ export const authSenhaService = {
     api.put('/auth/senha', data).then((r) => r.data),
 };
 
+// ── Impressoras Térmicas ──────────────────────────────────────────────────────
+
+export const impressorasService = {
+  listar: () => api.get('/impressoras').then((r) => r.data),
+  catalogo: () => api.get('/impressoras/catalogo').then((r) => r.data),
+  descobrirSistema: () =>
+    api.get('/impressoras/sistema/disponiveis', { timeout: 20_000 }).then((r) => r.data),
+  obterPadrao: (estacao?: string) =>
+    api.get('/impressoras/padrao', { params: estacao ? { estacao } : undefined }).then((r) => r.data),
+  criar: (data: object) => api.post('/impressoras', data).then((r) => r.data),
+  atualizar: (id: string, data: object) => api.put(`/impressoras/${id}`, data).then((r) => r.data),
+  definirPadrao: (id: string) => api.patch(`/impressoras/${id}/padrao`).then((r) => r.data),
+  remover: (id: string) => api.delete(`/impressoras/${id}`),
+  testarComunicacao: (id: string) =>
+    api.post(`/impressoras/${id}/testar-comunicacao`, {}, { timeout: 20_000 }).then((r) => r.data),
+  imprimirCupomTeste: (id: string) =>
+    api.post(`/impressoras/${id}/cupom-teste`, {}, { timeout: 25_000 }).then((r) => r.data),
+  listarLogs: (params?: { impressoraId?: string; limit?: number }) =>
+    api.get('/impressoras/logs', { params }).then((r) => r.data),
+  atualizarHomologacao: (
+    id: string,
+    data: { nivelHomologacao: string; observacao?: string }
+  ) => api.patch(`/impressoras/${id}/homologacao`, data).then((r) => r.data),
+  imprimirVenda: (vendaId: string, opcoes?: { impressoraId?: string; estacao?: string }) =>
+    api
+      .post(`/impressoras/imprimir/venda/${vendaId}`, opcoes ?? {}, { timeout: 25_000 })
+      .then((r) => r.data),
+  imprimirMovimentoCaixa: (
+    movimentoId: string,
+    opcoes?: { impressoraId?: string; estacao?: string }
+  ) =>
+    api
+      .post(`/impressoras/imprimir/movimento-caixa/${movimentoId}`, opcoes ?? {}, { timeout: 25_000 })
+      .then((r) => r.data),
+  imprimirFechamentoCaixa: (
+    caixaId: string,
+    opcoes?: { impressoraId?: string; estacao?: string }
+  ) =>
+    api
+      .post(`/impressoras/imprimir/fechamento-caixa/${caixaId}`, opcoes ?? {}, { timeout: 25_000 })
+      .then((r) => r.data),
+};
+
 // ── NF-e e Recebimento v2.0 ───────────────────────────────────────────────────
 
 export const pedidosService = {

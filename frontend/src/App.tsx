@@ -117,6 +117,10 @@ export default function App() {
           <Route path="pdv" element={<PDVPage />} />
           <Route path="caixa" element={<CaixaPage />} />
           <Route path="configuracoes" element={<ConfiguracoesPage />} />
+          <Route
+            path="configuracoes/impressoras"
+            element={<Navigate to="/configuracoes?tab=impressoras" replace />}
+          />
 
           {/* ── GERENTE + ADMINISTRADOR ── */}
           <Route

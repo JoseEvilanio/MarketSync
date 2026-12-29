@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { usePDVStore } from '@/stores/pdv.store';
 import { useAuthStore } from '@/stores/auth.store';
-import { produtosService, vendasService, caixaService, clientesService } from '@/services/api';
+import { produtosService, vendasService, caixaService, clientesService, configuracoesService, impressorasService } from '@/services/api';
 import { formatCurrency } from '@/utils/format';
 import Modal from '@/components/ui/Modal';
 import ModalCaixa from '@/components/ui/ModalCaixa';
@@ -62,6 +62,13 @@ export default function PDVPage() {
   // Estado do Caixa do Operador
   const { data: caixa } = useQuery({ queryKey: ['caixa-atual'], queryFn: caixaService.atual });
   const isCaixaAberto = Boolean(caixa && caixa.status === 'ABERTO');
+
+  // Preferência de impressão automática do cupom
+  const { data: configs } = useQuery({
+    queryKey: ['configuracoes'],
+    queryFn: configuracoesService.listar,
+    staleTime: 60_000,
+  });
 
   // Busca de produto com suporte a Multiplicador (Qtd*Código) e Venda por Peso
   const buscarProduto = useMutation({
@@ -124,6 +131,22 @@ export default function PDVPage() {
     onSuccess: (venda) => {
       toast.success(`Venda #${venda.numero} registrada!`);
       vendasService.auditoriaEvento('VENDA_FINALIZADA', { vendaId: venda.id, numero: venda.numero, total: venda.total });
+      if ((configs?.cupom_imprimir_auto_venda ?? 'true') !== 'false') {
+        impressorasService
+          .imprimirVenda(venda.id)
+          .then((res: any) => {
+            if (res?.sucesso) {
+              toast.success(`Cupom #${venda.numero} enviado para ${res.impressora?.nome || 'a impressora'}.`);
+            } else {
+              toast.error(res?.mensagem || 'Venda salva, mas falhou ao imprimir cupom.');
+            }
+          })
+          .catch((err: any) => {
+            if (err?.response?.status === 404) {
+              toast('Venda salva! Nenhuma impressora padrão configurada para imprimir cupom.', { icon: 'ℹ️' });
+            }
+          });
+      }
       store.limparCarrinho();
       setItemSel(null);
       setModalPag(false);
